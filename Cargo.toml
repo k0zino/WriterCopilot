@@ -1,0 +1,32 @@
+[package]
+name = "writercopilot"
+version = "0.1.0"
+edition = "2024"
+rust-version = "1.88"
+description = "GTK and terminal manuscript revision workbench"
+repository = "https://github.com/k0zino/WriterCopilot"
+
+[features]
+default = ["desktop"]
+desktop = ["dep:gtk", "dep:adw"]
+
+[dependencies]
+anyhow = "1"
+regex = "1"
+pulldown-cmark = { version = "0.13", default-features = false }
+roxmltree = "0.21"
+zip = { version = "4.6", default-features = false, features = ["deflate"] }
+tempfile = "3"
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+reqwest = { version = "0.12", default-features = false, features = ["blocking", "json", "rustls-tls"] }
+crossterm = "0.29"
+unicode-width = "0.2"
+directories = "6"
+similar = "2"
+open = "5"
+gtk = { package = "gtk4", version = "0.10", features = ["v4_16"], optional = true }
+adw = { package = "libadwaita", version = "0.8", features = ["v1_6"], optional = true }
+
+[profile.dev]
+debug = 0

@@ -1,0 +1,6 @@
+/target/
+.writercopilot/
+/dist/
+/build/
+.env
+.env.*

@@ -1,0 +1,13 @@
+[Desktop Entry]
+Type=Application
+Name=Writer Copilot
+Comment=Review and revise Markdown, LaTeX, and Word manuscripts
+Comment[zh_CN]=审阅与修订 Markdown、LaTeX 和 Word 文稿
+Exec=writercopilot %f
+Icon=io.github.WriterCopilot
+Terminal=false
+Categories=Office;WordProcessor;GTK;
+Keywords=Markdown;LaTeX;DOCX;Revision;Manuscript;
+MimeType=text/markdown;text/x-tex;application/vnd.openxmlformats-officedocument.wordprocessingml.document;
+StartupNotify=true
+StartupWMClass=writercopilot

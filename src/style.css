@@ -1,0 +1,47 @@
+.writer-window .project-sidebar {
+  background: var(--sidebar-bg-color);
+  color: var(--sidebar-fg-color);
+  border-right: 1px solid alpha(currentColor, .10);
+}
+.writer-window .inspector {
+  background: var(--sidebar-bg-color);
+  color: var(--sidebar-fg-color);
+  border-left: 1px solid alpha(currentColor, .10);
+}
+.writer-window .paper, .writer-window .paper textview, .writer-window .paper textview text {
+  background: var(--view-bg-color);
+  color: var(--view-fg-color);
+}
+.writer-window .paper textview text selection {
+  color: var(--accent-fg-color);
+  background: var(--accent-bg-color);
+}
+.writer-window .reader { font-family: serif; font-size: 1.14em; caret-color: var(--accent-color); }
+.writer-window .source-editor { font-family: monospace; }
+.writer-window .layout-source { background: var(--window-bg-color); }
+.writer-window .layout-preview, .writer-window .markdown-preview, .writer-window .markdown-preview text {
+  color: var(--view-fg-color);
+  background: var(--view-bg-color);
+}
+.writer-window .markdown-preview { font-family: serif; font-size: 1.08em; }
+.writer-window .md-table { border: 1px solid alpha(currentColor, .16); border-radius: 6px; }
+.writer-window .md-table-cell { padding: 5px 8px; border: 1px solid alpha(currentColor, .09); }
+.writer-window .paper-title { font-size: 1.8em; font-weight: 750; }
+.writer-window .eyebrow { font-size: .82em; font-weight: 750; letter-spacing: .09em; color: var(--accent-color); }
+.writer-window .context-card { border-radius: 12px; border: 1px solid alpha(currentColor, .10); background: alpha(currentColor, .04); padding: 12px 14px; }
+.writer-window .review-pill { font-size: .85em; color: var(--accent-color); background: alpha(var(--accent-bg-color), .13); border-radius: 100px; font-weight: 700; padding: 4px 10px; }
+.writer-window .document-footer { padding: 9px 16px; border-top: 1px solid alpha(currentColor, .10); }
+.writer-window .prompt-placeholder { padding: 10px 12px; }
+.writer-window button.palette-option {
+  border-radius: 14px;
+  padding: 9px;
+  background: var(--card-bg-color);
+  color: var(--card-fg-color);
+  border: 1px solid alpha(currentColor, .11);
+}
+.writer-window button.palette-option:hover { background: alpha(var(--accent-color), .10); }
+.writer-window button.palette-option:checked { box-shadow: inset 0 0 0 2px var(--accent-color); }
+.writer-window button.palette-option .palette-check { opacity: 0; }
+.writer-window button.palette-option:checked .palette-check { opacity: 1; color: var(--accent-color); }
+.writer-window .palette-sample { border-radius: 8px; }
+.writer-window .appearance-preview { border-radius: 14px; padding: 14px 16px; }

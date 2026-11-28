@@ -1,0 +1,10 @@
+Writer Copilot release package
+
+The Writer Copilot application and examples are distributed by the project
+owner. This packaging metadata does not grant a new license for them.
+
+Bundled Rust crates retain their respective copyrights and licenses. See
+THIRD-PARTY.txt, THIRD-PARTY/, and THIRD-PARTY-SOURCE/ in this directory for
+resolved dependency versions, license texts, and the corresponding sources
+of dependencies that require source distribution. System libraries are not
+bundled.
