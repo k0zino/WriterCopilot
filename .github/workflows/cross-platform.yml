@@ -48,25 +48,21 @@ jobs:
             runner: windows-2025
             target: x86_64-pc-windows-msvc
             executable: writercopilot.exe
-            archive: zip
           - frontend: tui
             platform: macos-arm64
             runner: macos-15
             target: aarch64-apple-darwin
             executable: writercopilot
-            archive: tar.gz
           - frontend: gtk-dev
             platform: windows-x86_64
             runner: windows-2025
             target: x86_64-pc-windows-gnu
             executable: writercopilot.exe
-            archive: zip
           - frontend: gtk-dev
             platform: macos-arm64
             runner: macos-15
             target: aarch64-apple-darwin
             executable: writercopilot
-            archive: tar.gz
     env:
       FRONTEND: ${{ matrix.frontend }}
       RUST_TARGET: ${{ matrix.target }}
@@ -117,18 +113,12 @@ jobs:
         shell: msys2 {0}
         run: bash .github/scripts/build-cross-platform.sh
 
-      - name: Create Windows ZIP
-        if: runner.os == 'Windows'
-        shell: pwsh
-        run: |
-          $bundle = "dist/ci/$env:BUNDLE"
-          Compress-Archive -LiteralPath $bundle -DestinationPath "$bundle.zip"
-
       - name: Upload build artifact
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
-          path: dist/ci/${{ env.BUNDLE }}.${{ matrix.archive }}
-          archive: false
+          name: ${{ env.BUNDLE }}
+          # The macOS tarball preserves the executable bit inside the Actions ZIP.
+          path: dist/ci/${{ env.BUNDLE }}${{ runner.os == 'macOS' && '.tar.gz' || '/' }}
           if-no-files-found: error
           retention-days: 14
           overwrite: true
