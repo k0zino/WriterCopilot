@@ -4,7 +4,7 @@ set -euo pipefail
 export LC_ALL=C
 cd -- "$(dirname -- "${BASH_SOURCE[0]}")/../.."
 
-for tool in cargo rustc jq dpkg dpkg-deb dpkg-shlibdeps desktop-file-validate strip readelf tar sha256sum; do
+for tool in cargo rustc jq dpkg dpkg-deb dpkg-shlibdeps desktop-file-validate appstreamcli strip readelf tar gzip sha256sum; do
     command -v "$tool" >/dev/null || { printf 'Missing build tool: %s\n' "$tool" >&2; exit 1; }
 done
 host=$(rustc -vV | awk '$1 == "host:" { print $2 }')
@@ -15,6 +15,14 @@ fi
 
 export CARGO_TARGET_DIR
 CARGO_TARGET_DIR=$(realpath -m -- "${CARGO_TARGET_DIR:-target/dist-build}")
+if [[ -z ${SOURCE_DATE_EPOCH:-} ]]; then
+    if command -v git >/dev/null && git rev-parse --is-inside-work-tree >/dev/null 2>&1; then
+        SOURCE_DATE_EPOCH=$(git log -1 --format=%ct)
+    else
+        SOURCE_DATE_EPOCH=$(date +%s)
+    fi
+fi
+export SOURCE_DATE_EPOCH
 version=$(cargo metadata --locked --no-deps --format-version=1 | jq -er '.packages[] | select(.name == "writercopilot") | .version')
 notes="packaging/release-notes/v$version.md"
 [[ -f $notes ]] || { printf 'Missing release notes: %s\n' "$notes" >&2; exit 1; }
@@ -27,7 +35,7 @@ fi
 work=$(mktemp -d)
 trap 'rm -rf -- "$work"' EXIT
 out="dist/v$version"
-app_id=io.github.WriterCopilot
+app_id=io.github.k0zino.WriterCopilot
 binary="$CARGO_TARGET_DIR/release/writercopilot"
 pkg="$work/debian/writercopilot"
 bundle="writercopilot-tui-$version-linux-x86_64"
@@ -40,6 +48,8 @@ stage_docs() {
     install -Dm644 "$notes" "$dest/RELEASE_NOTES.md"
     install -Dm644 "$notes" "$dest/$notes"
     install -Dm644 packaging/linux/copyright "$dest/copyright"
+    install -Dm644 LICENSE-MIT "$dest/LICENSE-MIT"
+    install -Dm644 LICENSE-APACHE "$dest/LICENSE-APACHE"
     # Ship only the bundled samples and docs, never a live project's data.
     for file in 'examples/改稿示例.md' examples/paper.tex examples/revision-sample.docx examples/ink.palette \
         docs/desktop-preview.png docs/palette-preview.png docs/markdown-preview.png docs/latex-preview.png; do
@@ -122,10 +132,17 @@ install -Dm755 "$binary" "$pkg/usr/bin/writercopilot"
 strip --strip-unneeded "$pkg/usr/bin/writercopilot"
 "$pkg/usr/bin/writercopilot" --version
 
-install -Dm644 "packaging/linux/$app_id.desktop" "$pkg/usr/share/applications/$app_id.desktop"
-install -Dm644 "packaging/linux/$app_id.svg" "$pkg/usr/share/icons/hicolor/scalable/apps/$app_id.svg"
+bash packaging/linux/install-desktop-assets.sh "$pkg/usr"
 desktop-file-validate "$pkg/usr/share/applications/$app_id.desktop"
+appstreamcli validate --no-net --strict "$pkg/usr/share/metainfo/$app_id.metainfo.xml"
+grep -q '<project_license>MIT OR Apache-2.0</project_license>' "$pkg/usr/share/metainfo/$app_id.metainfo.xml"
 stage_docs "$pkg/usr/share/doc/writercopilot" --no-default-features --features desktop
+mkdir -p "$pkg/usr/share/doc/writercopilot"
+{
+    printf 'writercopilot (%s) unstable; urgency=medium\n\n' "$version"
+    printf '  * See RELEASE_NOTES.md for the changes in this build.\n\n'
+    printf ' -- %s  %s\n' "$maintainer" "$(date -u -d "@$SOURCE_DATE_EPOCH" -R)"
+} | gzip -9n >"$pkg/usr/share/doc/writercopilot/changelog.Debian.gz"
 mkdir -p "$pkg/DEBIAN"
 depends=$(desktop_depends)
 size=$(du -sk -- "$pkg/usr" | awk '{ print $1 }')
@@ -150,7 +167,9 @@ if [[ $shared == *libgtk-4.so* || $shared == *libadwaita-1.so* ]]; then
     exit 1
 fi
 stage_docs "$work/$bundle" --no-default-features
-tar --sort=name --owner=0 --group=0 --numeric-owner -czf "$work/$bundle.tar.gz" -C "$work" "$bundle"
+tar --sort=name --owner=0 --group=0 --numeric-owner \
+    --mtime="@$SOURCE_DATE_EPOCH" --clamp-mtime \
+    -czf "$work/$bundle.tar.gz" -C "$work" "$bundle"
 
 mkdir -p "$out"
 install -m644 "$work/$deb" "$work/$bundle.tar.gz" "$out/"

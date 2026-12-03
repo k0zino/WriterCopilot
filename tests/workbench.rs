@@ -44,18 +44,8 @@ fn unicode_range_is_scoped_and_review_does_not_write() {
         fs::read_to_string(&updated.path).unwrap(),
         raw.replace("初稿一句。", "文章更简洁。")
     );
-    assert_eq!(
-        fs::read_to_string(
-            fs::read_dir(project.state().join("backups"))
-                .unwrap()
-                .next()
-                .unwrap()
-                .unwrap()
-                .path()
-        )
-        .unwrap(),
-        raw
-    );
+    let backup = project.latest_backup(&doc.path).unwrap().unwrap();
+    assert_eq!(fs::read_to_string(backup.path).unwrap(), raw);
 }
 
 #[test]
@@ -93,6 +83,22 @@ fn markdown_replacement_is_literal() {
     assert_eq!(new.blocks[0].kind, Kind::Paragraph);
     assert_eq!(new.blocks[0].text, "# Text *plus* [reference]");
     assert!(new.source().unwrap().starts_with(r"\# Text"));
+}
+
+#[test]
+fn markdown_literal_replacement_cannot_create_a_blockquote() {
+    let (temp, p) = work();
+    let doc = document(temp.path(), "quote.md", "Plain paragraph.\n");
+    let updated = p
+        .apply(
+            &doc.select(0, None)
+                .unwrap()
+                .propose("> not a quote")
+                .unwrap(),
+        )
+        .unwrap();
+    assert_eq!(updated.blocks[0].kind, Kind::Paragraph);
+    assert_eq!(updated.source().unwrap(), "\\> not a quote\n");
 }
 
 #[test]
@@ -273,6 +279,136 @@ fn shipped_word_sample_can_be_revised_and_reopened() {
             .replacen(phrase, "A careful revision", 1)
     );
     assert_eq!(reopened.blocks[0].kind, Kind::Heading(1));
+}
+
+#[test]
+fn backups_are_listed_and_can_be_restored_safely() {
+    let (temp, project) = work();
+    let raw = "# Title\n\nOld sentence.\n";
+    let doc = document(temp.path(), "backup.md", raw);
+    let updated = project
+        .apply(
+            &doc.select(1, None)
+                .unwrap()
+                .propose("New sentence.")
+                .unwrap(),
+        )
+        .unwrap();
+    assert_eq!(
+        fs::read_to_string(&updated.path).unwrap(),
+        raw.replace("Old sentence.", "New sentence.")
+    );
+
+    let backups = project.backups_for(&doc.path).unwrap();
+    assert_eq!(backups.len(), 1);
+    assert_eq!(fs::read_to_string(&backups[0].path).unwrap(), raw);
+
+    let restored = project.restore_backup(&updated, &backups[0].path).unwrap();
+    assert_eq!(fs::read_to_string(&restored.path).unwrap(), raw);
+    assert!(project.restore_backup(&updated, &backups[0].path).is_err());
+
+    // Restoring first snapshots the current file, so the restore itself is undoable.
+    let latest = project.latest_backup(&doc.path).unwrap().unwrap();
+    assert_eq!(
+        fs::read_to_string(&latest.path).unwrap(),
+        raw.replace("Old sentence.", "New sentence.")
+    );
+}
+
+#[test]
+fn backup_listing_ignores_other_files_and_formats() {
+    let (temp, project) = work();
+    let doc = document(temp.path(), "filter.md", "Text.\n");
+    project
+        .apply(&doc.select(0, None).unwrap().propose("Changed.").unwrap())
+        .unwrap();
+    let backups = project.state().join("backups");
+    fs::write(backups.join("filter-1234-extra.tex"), "not this one").unwrap();
+    fs::write(backups.join("another-1234-extra.md"), "not this one").unwrap();
+    let found = project.backups_for(&doc.path).unwrap();
+    assert_eq!(found.len(), 1);
+    assert!(found[0].path.to_string_lossy().contains("filter-"));
+}
+
+#[test]
+fn same_stem_manuscripts_keep_separate_backup_histories() {
+    let (temp, project) = work();
+    fs::create_dir(temp.path().join("卷一")).unwrap();
+    fs::create_dir(temp.path().join("卷二")).unwrap();
+    let first = document(temp.path(), "卷一/第一章.md", "First.\n");
+    let second = document(temp.path(), "卷二/第一章.md", "Second.\n");
+    project
+        .apply(
+            &first
+                .select(0, None)
+                .unwrap()
+                .propose("First changed.")
+                .unwrap(),
+        )
+        .unwrap();
+    project
+        .apply(
+            &second
+                .select(0, None)
+                .unwrap()
+                .propose("Second changed.")
+                .unwrap(),
+        )
+        .unwrap();
+    let first_backups = project.backups_for(&first.path).unwrap();
+    let second_backups = project.backups_for(&second.path).unwrap();
+    assert_eq!(first_backups.len(), 1);
+    assert_eq!(second_backups.len(), 1);
+    assert_ne!(first_backups[0].path, second_backups[0].path);
+    assert_eq!(
+        fs::read_to_string(&first_backups[0].path).unwrap(),
+        "First.\n"
+    );
+    assert_eq!(
+        fs::read_to_string(&second_backups[0].path).unwrap(),
+        "Second.\n"
+    );
+}
+
+#[test]
+fn legacy_flat_backup_is_still_restorable() {
+    let (temp, project) = work();
+    let doc = document(temp.path(), "legacy.md", "Current.\n");
+    let backups = project.state().join("backups");
+    fs::create_dir_all(&backups).unwrap();
+    let legacy = backups.join("legacy-1234-legacy.md");
+    fs::write(&legacy, "Older version.\n").unwrap();
+    let found = project.backups_for(&doc.path).unwrap();
+    assert_eq!(found.len(), 1);
+    assert_eq!(found[0].path, legacy);
+    let restored = project.restore_backup(&doc, &legacy).unwrap();
+    assert_eq!(
+        fs::read_to_string(&restored.path).unwrap(),
+        "Older version.\n"
+    );
+}
+
+#[cfg(unix)]
+#[test]
+fn backup_listing_and_restore_reject_symlinks() {
+    let (temp, project) = work();
+    let doc = document(temp.path(), "symlink.md", "Text.\n");
+    project
+        .apply(&doc.select(0, None).unwrap().propose("Changed.").unwrap())
+        .unwrap();
+    let backups = project.state().join("backups");
+    let outside = temp.path().join("outside.md");
+    fs::write(&outside, "Not a project backup.\n").unwrap();
+    let link = backups.join("symlink-1234-link.md");
+    std::os::unix::fs::symlink(&outside, &link).unwrap();
+    assert!(
+        project
+            .backups_for(&doc.path)
+            .unwrap()
+            .iter()
+            .all(|backup| backup.path != link)
+    );
+    assert!(project.restore_backup(&doc, &link).is_err());
 }
 
 #[test]

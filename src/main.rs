@@ -24,7 +24,10 @@ fn run() -> anyhow::Result<()> {
         }
     }
     if tui {
+        #[cfg(not(target_env = "ohos"))]
         return writercopilot::tui::run(path.unwrap_or(std::env::current_dir()?));
+        #[cfg(target_env = "ohos")]
+        anyhow::bail!("鸿蒙请使用 Writer Copilot ArkUI 应用。");
     }
     #[cfg(feature = "desktop")]
     return writercopilot::desktop::run(path);

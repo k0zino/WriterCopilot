@@ -1,10 +1,18 @@
-Writer Copilot release package
+Format: https://www.debian.org/doc/packaging-manuals/copyright-format/1.0/
+Upstream-Name: writercopilot
+Source: https://github.com/k0zino/WriterCopilot
 
-The Writer Copilot application and examples are distributed by the project
-owner. This packaging metadata does not grant a new license for them.
-
-Bundled Rust crates retain their respective copyrights and licenses. See
-THIRD-PARTY.txt, THIRD-PARTY/, and THIRD-PARTY-SOURCE/ in this directory for
-resolved dependency versions, license texts, and the corresponding sources
-of dependencies that require source distribution. System libraries are not
-bundled.
+Files: *
+Copyright: 2026 k0zino
+License: MIT or Apache-2.0
+ The Writer Copilot application and examples are dual-licensed under the
+ MIT License or the Apache License, Version 2.0. The complete texts are
+ installed as LICENSE-MIT and LICENSE-APACHE next to this file. On Debian
+ systems the Apache-2.0 text is also available in
+ /usr/share/common-licenses/Apache-2.0.
+ .
+ Bundled Rust crates and other third-party components retain their respective
+ copyrights and licenses. See THIRD-PARTY.txt, THIRD-PARTY/, and
+ THIRD-PARTY-SOURCE/ for resolved dependency versions, license texts, and the
+ corresponding sources of dependencies that require source distribution.
+ System libraries are not bundled.

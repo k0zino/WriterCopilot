@@ -1,0 +1,6 @@
+{
+  "name": "entry",
+  "version": "0.1.0",
+  "description": "Writer Copilot PC workbench",
+  "dependencies": { "libwriter_pc.so": "file:./src/main/cpp/types/libwriter_pc" }
+}

@@ -3,11 +3,10 @@
 
 use crate::project::{atomically, read_limited};
 use anyhow::{Context, Result, bail, ensure};
-use directories::ProjectDirs;
 use serde::{Deserialize, Serialize};
 use std::{
     collections::{BTreeMap, HashMap},
-    env, fmt, fs,
+    fmt, fs,
     path::{Path, PathBuf},
 };
 
@@ -258,15 +257,9 @@ pub struct Store {
 }
 impl Store {
     pub fn user() -> Result<Self> {
-        let dir = env::var_os("WRITERCOPILOT_CONFIG_DIR")
-            .filter(|s| !s.is_empty())
-            .map(PathBuf::from)
-            .or_else(|| {
-                ProjectDirs::from("io", "WriterCopilot", "Writer Copilot")
-                    .map(|x| x.config_dir().to_owned())
-            })
-            .context("找不到用户配置目录。")?;
-        Ok(Self { dir })
+        Ok(Self {
+            dir: crate::config::dir()?,
+        })
     }
     pub fn chosen(&self) -> String {
         read_limited(&self.dir.join("appearance.json"), 16 << 10)
@@ -317,13 +310,22 @@ impl Store {
         )
     }
     pub fn import(&self, path: &Path) -> Result<Vec<Palette>> {
+        let text = read_limited(path, 32 << 10)?;
+        self.import_text(path, &text)
+    }
+    /// Import a picker-selected snapshot without requiring its real filesystem path.
+    pub fn import_text(&self, name: &Path, text: &str) -> Result<Vec<Palette>> {
         ensure!(
-            path.extension()
+            name.extension()
                 .is_some_and(|x| x.eq_ignore_ascii_case("palette")),
             "请选择 Ptyxis 的 .palette 文件。"
         );
-        let text = read_limited(path, 32 << 10)?;
-        let prefix: String = path
+        ensure!(
+            text.len() <= 32 << 10 && !text.contains('\0'),
+            "配色文件过大或含 NUL。"
+        );
+        let text = text.trim_start_matches('\u{feff}');
+        let prefix: String = name
             .file_stem()
             .and_then(|x| x.to_str())
             .unwrap_or("palette")
@@ -354,12 +356,12 @@ impl Store {
             };
             let dest = dir.join(format!("{name}.palette"));
             if dest.is_file() && read_limited(&dest, 32 << 10).is_ok_and(|old| old == text) {
-                return parse_ptyxis(&text, &format!("custom:{name}"));
+                return parse_ptyxis(text, &format!("custom:{name}"));
             }
             if dest.exists() {
                 continue;
             }
-            let palettes = parse_ptyxis(&text, &format!("custom:{name}"))?;
+            let palettes = parse_ptyxis(text, &format!("custom:{name}"))?;
             fs::create_dir_all(&dir)?;
             atomically(&dest, text.as_bytes(), None)?;
             return Ok(palettes);

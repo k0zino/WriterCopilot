@@ -1,0 +1,19 @@
+\documentclass[11pt]{article}
+\usepackage{amsmath}
+\title{Writer PDF Runtime Smoke Test}
+\author{Writer Copilot}
+\begin{document}
+\maketitle
+\section{First page}\label{sec:first}
+This checks text, \textbf{bold}, \emph{italics}, and \texttt{monospace}.
+\begin{align}
+  \bar{x} &= \frac{1}{n}\sum_{i=1}^{n} x_i, \\
+  s^2 &= \frac{1}{n-1}\sum_{i=1}^{n} (x_i-\bar{x})^2.
+\end{align}
+\newpage
+\section{Second page}
+This refers to Section~\ref{sec:first} and test citation~\cite{sample}.
+\begin{thebibliography}{1}
+\bibitem{sample} A. Author. A minimal bibliography entry.
+\end{thebibliography}
+\end{document}

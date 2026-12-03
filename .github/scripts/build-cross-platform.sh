@@ -25,6 +25,7 @@ binary="$CARGO_TARGET_DIR/$RUST_TARGET/release/$EXECUTABLE"
 stage="dist/ci/$BUNDLE"
 mkdir -p "$stage/examples"
 cp "$binary" "$stage/$EXECUTABLE"
+cp LICENSE-MIT LICENSE-APACHE "$stage/"
 cp 'examples/改稿示例.md' examples/{ink.palette,paper.tex,revision-sample.docx} "$stage/examples/"
 {
     "$binary" --version

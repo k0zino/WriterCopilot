@@ -1,0 +1,19 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="128" height="128" viewBox="0 0 128 128">
+  <title>Writer Copilot</title>
+  <desc>A manuscript with a blue review card showing a removed line and its replacement.</desc>
+
+  <!-- Paper and its four-pixel bottom profile. -->
+  <path fill="#c0bfbc" d="M28 8h44l24 24v76a12 12 0 0 1-12 12H28a12 12 0 0 1-12-12V20A12 12 0 0 1 28 8Z"/>
+  <path fill="#f6f5f4" d="M28 8h44l24 24v72a12 12 0 0 1-12 12H28a12 12 0 0 1-12-12V20A12 12 0 0 1 28 8Z"/>
+  <path fill="#deddda" d="M72 8v16a8 8 0 0 0 8 8h16Z"/>
+  <rect x="32" y="38" width="38" height="6" rx="3" fill="#5e5c64"/>
+  <rect x="32" y="52" width="48" height="4" rx="2" fill="#9a9996"/>
+
+  <!-- Revision card: minus/plus shapes distinguish the lines without color. -->
+  <rect x="38" y="64" width="76" height="42" rx="10" fill="#1a5fb4"/>
+  <rect x="38" y="64" width="76" height="38" rx="10" fill="#1c71d8"/>
+  <g fill="none" stroke-width="4" stroke-linecap="round">
+    <path stroke="#d6e7fa" d="M50 76h12m10 0h24"/>
+    <path stroke="#fff" d="M50 90h12m-6-6v12m16-6h28"/>
+  </g>
+</svg>

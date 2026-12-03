@@ -1,0 +1,40 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<component type="desktop-application">
+  <id>io.github.k0zino.WriterCopilot</id>
+  <metadata_license>CC0-1.0</metadata_license>
+  <project_license>MIT OR Apache-2.0</project_license>
+  <name>Writer Copilot</name>
+  <summary>Review and revise manuscripts in place</summary>
+  <summary xml:lang="zh-CN">在原稿上审阅和修改文稿</summary>
+  <developer id="io.github.k0zino">
+    <name>k0zino</name>
+  </developer>
+  <description>
+    <p>Review Markdown, LaTeX and DOCX manuscripts. Select a passage, compare the proposed revision with the original, and save only the edits you accept.</p>
+    <p>Work manually or request a suggestion from an OpenAI-compatible model endpoint. Keep revision templates and notes in the project, and preserve a backup when writing changes to a manuscript.</p>
+    <p xml:lang="zh-CN">审阅 Markdown、LaTeX 和 DOCX 文稿。选中一段文字，对照原文检查修订建议，只写回接受的改动。</p>
+    <p xml:lang="zh-CN">可以手动改稿，也可以按需调用 OpenAI 兼容模型生成建议。项目保存模板和记忆，改动写回前保留原稿备份。</p>
+  </description>
+  <launchable type="desktop-id">io.github.k0zino.WriterCopilot.desktop</launchable>
+  <url type="homepage">https://github.com/k0zino/WriterCopilot</url>
+  <url type="bugtracker">https://github.com/k0zino/WriterCopilot/issues</url>
+  <screenshots>
+    <screenshot type="default">
+      <caption>Compare a proposed edit with the original manuscript</caption>
+      <image>https://raw.githubusercontent.com/k0zino/WriterCopilot/v0.1.0/docs/desktop-preview.png</image>
+    </screenshot>
+    <screenshot>
+      <caption>Preview Markdown while editing its source</caption>
+      <image>https://raw.githubusercontent.com/k0zino/WriterCopilot/v0.1.0/docs/markdown-preview.png</image>
+    </screenshot>
+  </screenshots>
+  <releases>
+    <release version="0.1.0" date="2026-11-28">
+      <description><p>Initial release with manuscript review and Markdown and LaTeX layout views.</p></description>
+    </release>
+  </releases>
+  <content_rating type="oars-1.1"/>
+  <provides>
+    <binary>writercopilot</binary>
+  </provides>
+</component>

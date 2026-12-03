@@ -1,0 +1,82 @@
+id: io.github.k0zino.WriterCopilot
+runtime: org.gnome.Platform
+runtime-version: '51'
+sdk: org.gnome.Sdk
+sdk-extensions:
+  - org.freedesktop.Sdk.Extension.rust-stable
+command: writercopilot
+finish-args:
+  - --share=ipc
+  - --socket=wayland
+  - --socket=fallback-x11
+  - --device=dri
+  - --share=network
+cleanup:
+  - /include
+  - /lib/cmake
+  - /lib/pkgconfig
+  - /share/man
+  - /share/pkgconfig
+  - '*.a'
+  - '*.la'
+modules:
+  - name: poppler-data
+    buildsystem: simple
+    build-commands:
+      - make install prefix=/app
+      - install -Dm644 COPYING /app/share/licenses/poppler-data/COPYING
+      - install -m644 COPYING.adobe COPYING.gpl2 /app/share/licenses/poppler-data/
+    sources:
+      - type: archive
+        url: https://poppler.freedesktop.org/poppler-data-0.4.12.tar.gz
+        sha256: c835b640a40ce357e1b83666aabd95edffa24ddddd49b8daff63adb851cdab74
+
+  - name: poppler
+    buildsystem: cmake-ninja
+    config-opts:
+      - -DCMAKE_INSTALL_LIBDIR=lib
+      - -DENABLE_UTILS=ON
+      - -DENABLE_CPP=OFF
+      - -DENABLE_GLIB=OFF
+      - -DENABLE_QT5=OFF
+      - -DENABLE_QT6=OFF
+      - -DENABLE_BOOST=OFF
+      - -DENABLE_LIBCURL=OFF
+      - -DENABLE_NSS3=OFF
+      - -DENABLE_GPGME=OFF
+      - -DBUILD_MANUAL_TESTS=OFF
+    post-install:
+      - install -Dm644 COPYING /app/share/licenses/poppler/COPYING
+      - install -Dm644 COPYING3 /app/share/licenses/poppler/COPYING3
+      - install -Dm644 README-XPDF /app/share/licenses/poppler/README-XPDF
+    cleanup:
+      - /bin/pdfattach
+      - /bin/pdfdetach
+      - /bin/pdffonts
+      - /bin/pdfimages
+      - /bin/pdfseparate
+      - /bin/pdftocairo
+      - /bin/pdftohtml
+      - /bin/pdftops
+      - /bin/pdftotext
+      - /bin/pdfunite
+    sources:
+      - type: archive
+        url: https://poppler.freedesktop.org/poppler-26.11.0.tar.xz
+        sha256: 41c32680160addf5a8dd7a830e4869c01e9f6bee1abb91e44fabd1ba9d7828fb
+
+  - name: writercopilot
+    buildsystem: simple
+    build-options:
+      append-path: /usr/lib/sdk/rust-stable/bin
+      env:
+        CARGO_BUILD_JOBS: '4'
+    build-commands:
+      - cargo build --locked --offline --release --no-default-features --features desktop
+      - install -Dm755 target/release/writercopilot /app/bin/writercopilot
+      - bash packaging/linux/install-desktop-assets.sh /app
+    sources:
+      # The local build script supplies a source snapshot and locked Cargo vendor tree.
+      # Before Flathub submission, replace this with pinned public sources.
+      - type: dir
+        path: source

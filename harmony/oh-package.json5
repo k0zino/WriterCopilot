@@ -1,0 +1,7 @@
+{
+  "modelVersion": "6.0.0",
+  "name": "writer-copilot-pc",
+  "version": "0.1.0",
+  "description": "Writer Copilot for HarmonyOS PC",
+  "dependencies": {}
+}

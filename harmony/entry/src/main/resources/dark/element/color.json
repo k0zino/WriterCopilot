@@ -1,0 +1,15 @@
+{
+  "color": [
+    { "name": "surface", "value": "#231F1C" },
+    { "name": "paper", "value": "#2C2622" },
+    { "name": "line", "value": "#54483E" },
+    { "name": "ink", "value": "#F5ECE2" },
+    { "name": "muted", "value": "#C6B9AC" },
+    { "name": "accent", "value": "#EDBB94" },
+    { "name": "accent_ink", "value": "#331D10" },
+    { "name": "selected", "value": "#4F392B" },
+    { "name": "review_old", "value": "#482F2B" },
+    { "name": "review_new", "value": "#293A2F" },
+    { "name": "warning", "value": "#FFB7AE" }
+  ]
+}

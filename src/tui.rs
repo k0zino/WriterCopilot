@@ -1,5 +1,6 @@
 //! Crossterm frontend; the terminal build does not link GTK.
 
+use crate::review::changed;
 use crate::{
     document::{Document, Face, Kind, Proposal, Selection, anchor},
     model::{DEFAULT_PROMPT, Model, RevisionContext},
@@ -14,7 +15,6 @@ use crossterm::{
     style::{self, Attribute, Color},
     terminal::{self, Clear, ClearType, EnterAlternateScreen, LeaveAlternateScreen},
 };
-use similar::{ChangeTag, TextDiff};
 use std::{
     io::{self, IsTerminal, Write},
     ops::Range,
@@ -24,32 +24,6 @@ use std::{
     time::Duration,
 };
 use unicode_width::{UnicodeWidthChar, UnicodeWidthStr};
-
-pub(crate) fn changed(before: &str, after: &str) -> (Vec<(String, bool)>, Vec<(String, bool)>) {
-    if before.len().max(after.len()) > 7000 {
-        return (vec![(before.into(), true)], vec![(after.into(), true)]);
-    }
-    let mut old: Vec<(String, bool)> = Vec::new();
-    let mut new: Vec<(String, bool)> = Vec::new();
-    let append = |parts: &mut Vec<(String, bool)>, v: &str, highlighted| {
-        if let Some((text, active)) = parts.last_mut()
-            && *active == highlighted
-        {
-            text.push_str(v);
-        } else {
-            parts.push((v.into(), highlighted));
-        }
-    };
-    for change in TextDiff::from_chars(before, after).iter_all_changes() {
-        if change.tag() != ChangeTag::Insert {
-            append(&mut old, change.value(), change.tag() == ChangeTag::Delete);
-        }
-        if change.tag() != ChangeTag::Delete {
-            append(&mut new, change.value(), change.tag() == ChangeTag::Insert);
-        }
-    }
-    (old, new)
-}
 
 fn rows(text: &str, columns: usize) -> Vec<Range<usize>> {
     let (mut start, mut w) = (0, 0);
@@ -92,6 +66,22 @@ fn prev(text: &str, pos: usize) -> usize {
 }
 fn next(text: &str, pos: usize) -> usize {
     pos + text[pos..].chars().next().map_or(0, char::len_utf8)
+}
+fn path_from_input(value: &str) -> PathBuf {
+    let value = value.trim();
+    if let Some(rest) = value
+        .strip_prefix("~/")
+        .or_else(|| value.strip_prefix("~\\"))
+    {
+        if let Some(home) = std::env::var_os("HOME").or_else(|| std::env::var_os("USERPROFILE")) {
+            return PathBuf::from(home).join(rest);
+        }
+    } else if value == "~"
+        && let Some(home) = std::env::var_os("HOME").or_else(|| std::env::var_os("USERPROFILE"))
+    {
+        return PathBuf::from(home);
+    }
+    PathBuf::from(value)
 }
 
 struct TerminalGuard;
@@ -313,6 +303,36 @@ impl Screen {
             }
         }
     }
+    fn secret(&mut self, title: &str, hint: &str) -> Result<Option<String>> {
+        let mut text = String::new();
+        loop {
+            self.modal(title, hint)?;
+            let width = usize::from(self.cols.saturating_sub(5)).max(4);
+            let count = text.chars().count();
+            let shown: String = "•".repeat(count.min(width));
+            self.put(2, 4, &shown, Tone::Normal, None)?;
+            self.put(2, 5, &format!("已输入 {count} 个字符"), Tone::Muted, None)?;
+            self.line(self.height.saturating_sub(3))?;
+            self.put(
+                2,
+                self.height.saturating_sub(2),
+                "Enter 确认 · Esc 保留原值",
+                Tone::Accent,
+                None,
+            )?;
+            self.show(Some((2 + count.min(width) as u16, 4)))?;
+            match key()? {
+                Key::Esc => return Ok(None),
+                Key::Enter => return Ok(Some(text)),
+                Key::Backspace => {
+                    text.pop();
+                }
+                Key::Char(ch) if !ch.is_control() => text.push(ch),
+                _ => {}
+            }
+        }
+    }
+
     fn edit(
         &mut self,
         title: &str,
@@ -437,10 +457,13 @@ impl App {
         } else {
             self.doc = None;
         }
+        let same_project = self.project.root == project.root;
         self.project = project;
         self.files = files;
-        self.context = RevisionContext::default();
-        self.instruction.clear();
+        if !same_project {
+            self.context = RevisionContext::default();
+            self.instruction.clear();
+        }
         self.layout = false;
         Ok(())
     }
@@ -711,9 +734,9 @@ impl App {
         )?;
         s.put(2, h - 2, &self.status, Tone::Muted, None)?;
         let hints = if self.layout {
-            "↑↓ 浏览  e 源码  o 外部打开  Tab 内容  ? 帮助"
+            "↑↓ 浏览  e 源码  o 外部打开  O PDF  Tab 内容  ? 帮助"
         } else {
-            "↑↓ 段落  v 选区  a 建议  e 手改  f 文稿  Tab 排版  ? 帮助"
+            "↑↓ 段落  v 选区  a 建议  e 手改  s 模型  u 备份  f 文稿  Tab 排版  ? 帮助"
         };
         s.put(2, h - 1, hints, Tone::Muted, None)?;
         s.show(caret)
@@ -724,7 +747,7 @@ impl App {
         }
         ensure!(
             self.model.configured(),
-            "请设置 WRITER_BASE_URL 和 WRITER_MODEL；也可按 e 手动修改。"
+            "请按 s 设置模型端点和模型名；也可按 e 手动修改。"
         );
         let (send, receive) = mpsc::channel();
         let (model, project, instruction, ctx) = (
@@ -770,10 +793,21 @@ impl App {
                 .collect::<Vec<_>>()
                 .join(" · ")
         };
-        self.screen
-            .edit("手动改稿", &hint, initial, false)?
-            .map(|text| sel.propose(&text))
-            .transpose()
+        let mut draft = initial;
+        loop {
+            let Some(text) = self.screen.edit("手动改稿", &hint, draft, false)? else {
+                return Ok(None);
+            };
+            match sel.propose(&text) {
+                Ok(proposal) => return Ok(Some(proposal)),
+                Err(err) => {
+                    self.screen.notice(&format!(
+                        "{err:#}\n\n已保留输入。按任意键继续编辑，Esc 放弃。"
+                    ))?;
+                    draft = text;
+                }
+            }
+        }
     }
     fn review(&mut self, mut prop: Proposal) -> Result<()> {
         let mut scroll = 0usize;
@@ -781,7 +815,7 @@ impl App {
             let s = &mut self.screen;
             s.modal(
                 "审阅改动",
-                "原稿尚未写入。y 接受 · n 拒绝 · e 调整 · ↑↓ 浏览",
+                "原稿尚未写入。y 接受 · n 拒绝 · e 调整 · Esc 返回 · ↑↓ 浏览",
             )?;
             let (old, new) = changed(prop.before(), &prop.after);
             let mut rows_to_draw = Vec::new();
@@ -826,8 +860,12 @@ impl App {
             }
             s.show(None)?;
             match key()? {
-                Key::Char('n') | Key::Esc => {
+                Key::Char('n') => {
                     self.status = "已拒绝，原稿未变。".into();
+                    return Ok(());
+                }
+                Key::Esc => {
+                    self.status = "已离开审阅，原稿未变；可重新生成建议。".into();
                     return Ok(());
                 }
                 Key::Char('y') => {
@@ -846,6 +884,45 @@ impl App {
             }
         }
     }
+    fn edit_layout(&mut self, doc: Arc<Document>, source: &str) -> Result<()> {
+        let mut draft = source.to_owned();
+        loop {
+            let Some(text) = self.screen.edit(
+                "排版源码",
+                "F2 后确认写入；Esc 取消。默认继续编辑，不会丢弃草稿。",
+                draft,
+                false,
+            )?
+            else {
+                return Ok(());
+            };
+            if text == source {
+                return Ok(());
+            }
+            let labels = [
+                "继续编辑".to_owned(),
+                "写入并备份旧稿".to_owned(),
+                "放弃这次修改".to_owned(),
+            ];
+            match self.screen.menu("保存排版改动？", &labels, 0)? {
+                Some(0) => draft = text,
+                Some(1) => match self.project.save_source(&doc, &text) {
+                    Ok(updated) => {
+                        self.set_document(updated, self.block);
+                        self.status = "排版已保存。".into();
+                        return Ok(());
+                    }
+                    Err(err) => {
+                        self.screen
+                            .notice(&format!("{err:#}\n\n已保留草稿。按任意键继续编辑。"))?;
+                        draft = text;
+                    }
+                },
+                _ => return Ok(()),
+            }
+        }
+    }
+
     fn manage_bank(&mut self, skills: bool) -> Result<()> {
         let names: Vec<_> = if skills {
             self.project.skills()
@@ -887,7 +964,7 @@ impl App {
                         String::new(),
                         true,
                     )? {
-                        *selected = self.project.import_skill(&PathBuf::from(path.trim()))?;
+                        *selected = self.project.import_skill(&path_from_input(&path))?;
                     }
                 }
                 _ => {
@@ -920,6 +997,212 @@ impl App {
         }
         Ok(())
     }
+    fn choose_file(&mut self) -> Result<()> {
+        let mut filter = String::new();
+        loop {
+            let needle = filter.to_lowercase();
+            let matching: Vec<(usize, String)> = self
+                .files
+                .iter()
+                .enumerate()
+                .filter_map(|(index, path)| {
+                    let label = path
+                        .strip_prefix(&self.project.root)
+                        .unwrap_or(path)
+                        .to_string_lossy()
+                        .into_owned();
+                    label
+                        .to_lowercase()
+                        .contains(&needle)
+                        .then_some((index, label))
+                })
+                .collect();
+            let mut labels = vec![if filter.is_empty() {
+                "筛选文稿…".to_owned()
+            } else {
+                format!("筛选：{filter}（修改）")
+            }];
+            labels.extend(matching.iter().map(|(_, label)| label.clone()));
+            let active = self
+                .doc
+                .as_ref()
+                .and_then(|doc| {
+                    matching
+                        .iter()
+                        .position(|(index, _)| self.files[*index] == doc.path)
+                })
+                .map_or(0, |index| index + 1);
+            let Some(choice) = self.screen.menu("项目文稿", &labels, active)? else {
+                return Ok(());
+            };
+            if choice == 0 {
+                if let Some(value) = self.screen.edit(
+                    "筛选文稿",
+                    "输入文件名或路径片段；留空显示全部。",
+                    filter.clone(),
+                    true,
+                )? {
+                    filter = value.trim().to_owned();
+                }
+                continue;
+            }
+            let Some((index, _)) = matching.get(choice - 1) else {
+                return Ok(());
+            };
+            let path = self.files[*index].clone();
+            self.load(&path)?;
+            return Ok(());
+        }
+    }
+
+    fn restore_latest_backup(&mut self) -> Result<()> {
+        let Some(doc) = self.doc.clone() else {
+            self.status = "先打开一份项目文稿。".into();
+            return Ok(());
+        };
+        let backups = self.project.backups_for(&doc.path)?;
+        if backups.is_empty() {
+            self.status = "这份文稿还没有可恢复的备份。".into();
+            return Ok(());
+        }
+        let labels: Vec<String> = backups
+            .iter()
+            .map(|backup| {
+                let name = backup
+                    .path
+                    .file_name()
+                    .unwrap_or_default()
+                    .to_string_lossy();
+                format!("{name}  ·  {} 字节", backup.size)
+            })
+            .collect();
+        let Some(index) = self.screen.menu("选择要恢复的备份", &labels, 0)? else {
+            return Ok(());
+        };
+        let Some(backup) = backups.get(index) else {
+            return Ok(());
+        };
+        let confirm = ["取消".to_owned(), "恢复并先备份当前版本".to_owned()];
+        if self.screen.menu("确认恢复？", &confirm, 0)? != Some(1) {
+            return Ok(());
+        }
+        let updated = self.project.restore_backup(&doc, &backup.path)?;
+        self.set_document(updated, self.block);
+        self.status = "已从备份恢复；恢复前的版本也已备份。".into();
+        Ok(())
+    }
+
+    fn model_settings(&mut self) -> Result<()> {
+        let (base, name, key) = {
+            let (base, name, key) = self.model.parts();
+            (base.to_owned(), name.to_owned(), key.to_owned())
+        };
+        let (mut base, mut name, mut key) = (base, name, key);
+        let original_key = key.clone();
+        let mut key_from_env = self.model.key_from_env();
+        loop {
+            let labels = [
+                format!(
+                    "端点：{}",
+                    if base.is_empty() {
+                        "未设置"
+                    } else {
+                        base.as_str()
+                    }
+                ),
+                format!(
+                    "模型：{}",
+                    if name.is_empty() {
+                        "未设置"
+                    } else {
+                        name.as_str()
+                    }
+                ),
+                format!(
+                    "密钥：{}",
+                    if key_from_env {
+                        "环境变量"
+                    } else if key.is_empty() {
+                        "未设置"
+                    } else {
+                        "已设置"
+                    }
+                ),
+                "保存并启用（写入本机配置）".into(),
+                "仅本次使用（不写盘）".into(),
+                "清除已保存的设置".into(),
+                "返回".into(),
+            ];
+            let Some(choice) = self.screen.menu("模型设置", &labels, 0)? else {
+                return Ok(());
+            };
+            match choice {
+                0 => {
+                    if let Some(value) = self.screen.edit(
+                        "模型端点",
+                        "HTTPS，或本机回环地址的 HTTP。",
+                        base.clone(),
+                        true,
+                    )? {
+                        base = value.trim().to_owned();
+                    }
+                }
+                1 => {
+                    if let Some(value) = self.screen.edit(
+                        "模型名",
+                        "OpenAI 兼容端点上的模型名称。",
+                        name.clone(),
+                        true,
+                    )? {
+                        name = value.trim().to_owned();
+                    }
+                }
+                2 => {
+                    if let Some(value) = self.screen.secret(
+                        "API 密钥",
+                        "输入新密钥（保存到用户配置，仅当前用户可读）；Esc 保留原值。留空确认清除。",
+                    )? {
+                        key = value.trim().to_owned();
+                        key_from_env = false;
+                    }
+                }
+                3 | 4 => {
+                    let (effective_key, from_env) = if key.is_empty() && key_from_env {
+                        (original_key.clone(), true)
+                    } else {
+                        (key.clone(), false)
+                    };
+                    match Model::from_config_with_source(&base, &name, &effective_key, from_env) {
+                        Ok(model) => {
+                            if choice == 3 {
+                                model.save_user()?;
+                            }
+                            self.model = model;
+                            self.status = if choice == 3 {
+                                "模型设置已保存并启用。".into()
+                            } else {
+                                "模型设置仅在本次会话启用。".into()
+                            };
+                            return Ok(());
+                        }
+                        Err(err) => self.screen.notice(&format!("{err:#}"))?,
+                    }
+                }
+                5 => {
+                    Model::clear_user()?;
+                    self.model = Model::load();
+                    self.status = if self.model.configured() {
+                        "已清除保存的设置；仍在使用环境变量配置。".into()
+                    } else {
+                        "已清除保存的模型设置。".into()
+                    };
+                    return Ok(());
+                }
+                _ => return Ok(()),
+            }
+        }
+    }
+
     fn theme(&mut self) -> Result<()> {
         let palettes = self.store.catalog();
         let mut labels = vec!["跟随终端 · System".to_owned()];
@@ -946,7 +1229,7 @@ impl App {
                 else {
                     return Ok(());
                 };
-                let loaded = self.store.import(&PathBuf::from(path.trim()))?;
+                let loaded = self.store.import(&path_from_input(&path))?;
                 if loaded.len() == 1 {
                     loaded.into_iter().next()
                 } else {
@@ -973,28 +1256,23 @@ impl App {
     }
     fn handle(&mut self, k: Key) -> Result<()> {
         match k {
-            Key::Char('?') => self.screen.notice("↑↓ 定位段落，←→ 移动，v 标记选区，a 生成建议，e 手动改。\n\nx 独立润色，i 本次提示，m 项目记忆，p 模板，k 技能，t 配色。\n\nf 文稿，g 打开项目或文稿路径，r 重载，Tab 切换内容/排版，o 外部打开，q 退出。")?,
+            Key::Char('?') => self.screen.notice("↑↓ 定位段落，←→ 移动，v 标记选区，a 生成建议，e 手动改。\n\nx 独立润色，i 本次提示，s 模型设置，m 项目记忆，p 模板，k 技能，t 配色。\n\nf 文稿，g 打开项目或文稿路径，r 重载并刷新列表，u 恢复最近备份，Tab 切换内容/排版，o 外部打开，O 打开同名 PDF，q 退出。")?,
             Key::Tab => { self.layout = !self.layout; self.scroll = 0; }
             Key::Char('x') => { self.context.isolated = !self.context.isolated; self.status = if self.context.isolated { "不附带项目记忆及附近正文。" } else { "会附带项目记忆及附近正文。" }.into(); }
-            Key::Char('g') => if let Some(path) = self.screen.edit("打开路径", "输入项目或单个文稿路径。", String::new(), true)? && !path.trim().is_empty() { self.locate(PathBuf::from(path.trim()))?; },
-            Key::Char('f') => {
-                let filenames = self.files.iter().map(|p| p.strip_prefix(&self.project.root).unwrap_or(p).to_string_lossy().into_owned()).collect::<Vec<_>>();
-                let active = self.doc.as_ref().and_then(|d| self.files.iter().position(|p| p == &d.path)).unwrap_or(0);
-                if let Some(i) = self.screen.menu("项目文稿", &filenames, active)? { self.load(&self.files[i].clone())?; }
-            }
-            Key::Char('r') => if let Some(doc) = self.doc.clone() { self.load(&doc.path)?; },
-            Key::Char('o') => if let Some(doc) = &self.doc { doc.open_external(self.layout)?; },
+            Key::Char('g') => if let Some(path) = self.screen.edit("打开路径", "输入项目或单个文稿路径；支持 ~/。", String::new(), true)? && !path.trim().is_empty() { self.locate(path_from_input(&path))?; },
+            Key::Char('f') => self.choose_file()?,
+            Key::Char('r') => if let Some(doc) = self.doc.clone() { self.locate(doc.path.clone())?; },
+            Key::Char('u') => self.restore_latest_backup()?,
+            Key::Char('o') => if let Some(doc) = &self.doc { doc.open_external(false)?; },
+            Key::Char('O') => if let Some(doc) = &self.doc { doc.open_external(true)?; },
             Key::Char('m') => if let Some(text) = self.screen.edit("项目记忆", "独立润色不会使用记忆。", self.project.memory()?, false)? { self.project.save_memory(&text)?; self.status = "项目记忆已保存。".into(); },
             Key::Char('i') => if let Some(text) = self.screen.edit("本次提示词", "留空使用默认润色。按 p 可以存为模板。", self.instruction.clone(), false)? { self.instruction = text; self.status = "已更新本次提示。".into(); },
+            Key::Char('s') => self.model_settings()?,
             Key::Char('k' | 'p') => self.manage_bank(k == Key::Char('k'))?,
             Key::Char('t') => self.theme()?,
             Key::Char('e') if self.layout => if let Some(doc) = self.doc.clone() {
-                let Some(source) = doc.source() else { bail!("DOCX 排版请按 o 打开外部编辑器。") };
-                if let Some(text) = self.screen.edit("排版源码", "F2 后还需确认写盘。", source.into(), false)? && text != source
-                    && self.screen.menu("保存排版改动？", &["保持原稿".into(), "写入并备份旧稿".into()], 0)? == Some(1) {
-                    self.set_document(self.project.save_source(&doc, &text)?, self.block);
-                    self.status = "排版已保存。".into();
-                }
+                let Some(source) = doc.source().map(str::to_owned) else { bail!("DOCX 排版请按 o 打开外部编辑器。") };
+                self.edit_layout(doc, &source)?;
             },
             Key::Char('a' | 'e') if !self.layout => if let Some(proposal) = self.revise(self.selection()?, k == Key::Char('e'))? { self.review(proposal)?; },
             Key::Up | Key::Down | Key::PageUp | Key::PageDown if self.layout => {
@@ -1041,7 +1319,7 @@ pub fn run(path: PathBuf) -> Result<()> {
         layout: false,
         context: RevisionContext::default(),
         instruction: String::new(),
-        model: Model::from_env(),
+        model: Model::load(),
         status: "g 打开项目或文稿。".into(),
     };
     app.locate(path)?;

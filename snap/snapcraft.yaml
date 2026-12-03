@@ -1,0 +1,47 @@
+name: writercopilot
+base: core26
+adopt-info: writercopilot
+title: Writer Copilot
+license: MIT OR Apache-2.0
+summary: Review and revise manuscripts in place
+description: |
+  Review Markdown, LaTeX and DOCX manuscripts. Compare edits with the
+  original and save only the changes you accept. Work manually or request
+  suggestions from a configured OpenAI-compatible model.
+grade: devel
+confinement: strict
+icon: packaging/linux/io.github.k0zino.WriterCopilot.svg
+
+apps:
+  writercopilot:
+    command: usr/bin/writercopilot
+    desktop: usr/share/applications/io.github.k0zino.WriterCopilot.desktop
+    common-id: io.github.k0zino.WriterCopilot
+    extensions: [gnome]
+    plugs: [home, network]
+    environment:
+      PATH: $SNAP/usr/bin:$PATH
+
+layout:
+  /usr/share/poppler:
+    bind: $SNAP/usr/share/poppler
+
+parts:
+  writercopilot:
+    plugin: nil
+    source: .
+    source-type: local
+    build-packages: [cargo, rustc, pkgconf, binutils, libgtk-4-dev, libadwaita-1-dev]
+    stage-packages: [poppler-utils, poppler-data, xdg-utils]
+    build-environment:
+      - CARGO_BUILD_JOBS: '4'
+    override-build: |
+      set -eu
+      pkg-config --atleast-version=4.16 gtk4
+      pkg-config --atleast-version=1.6 libadwaita-1
+      cargo build --locked --release --no-default-features --features desktop
+      install -Dm755 target/release/writercopilot "$CRAFT_PART_INSTALL/usr/bin/writercopilot"
+      strip --strip-unneeded "$CRAFT_PART_INSTALL/usr/bin/writercopilot"
+      bash packaging/linux/install-desktop-assets.sh "$CRAFT_PART_INSTALL/usr"
+      package_id=$(cargo pkgid --locked --offline -p writercopilot)
+      craftctl set version="${package_id##*[#@]}"

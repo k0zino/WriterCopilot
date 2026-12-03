@@ -168,7 +168,11 @@ pub(super) fn compile(project: &Path, path: &Path, text: &str, engine: Engine) -
         command.args(["--safer", "--nosocket"]);
     }
     command.arg(Path::new(".").join(filename));
-    let missing = "所选的 TeX 引擎不可执行。请安装 TeX 发行版、选择已安装的引擎，或载入已有 PDF。";
+    let missing = if Path::new("/.flatpak-info").is_file() || std::env::var_os("SNAP").is_some() {
+        "此安装包内没有可用的所选 TeX 引擎。请在应用外编译，再载入生成的 PDF。"
+    } else {
+        "所选的 TeX 引擎不可执行。请安装 TeX 发行版、选择已安装的引擎，或载入已有 PDF。"
+    };
     let timeout = Duration::from_secs(30);
     let started = Instant::now();
     let log = run(&mut command, program, timeout, missing)?;

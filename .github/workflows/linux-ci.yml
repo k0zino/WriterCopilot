@@ -1,0 +1,76 @@
+name: Linux tests and metadata checks
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths:
+      - '.github/workflows/linux-ci.yml'
+      - 'Cargo.toml'
+      - 'Cargo.lock'
+      - 'rust-toolchain.toml'
+      - 'LICENSE*'
+      - 'src/**'
+      - 'tests/**'
+      - 'examples/**'
+      - 'harmony/native/**'
+      - 'packaging/linux/**'
+  pull_request:
+    paths:
+      - '.github/workflows/linux-ci.yml'
+      - 'Cargo.toml'
+      - 'Cargo.lock'
+      - 'rust-toolchain.toml'
+      - 'LICENSE*'
+      - 'src/**'
+      - 'tests/**'
+      - 'examples/**'
+      - 'harmony/native/**'
+      - 'packaging/linux/**'
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  test:
+    name: TUI tests and core checks
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    env:
+      CARGO_BUILD_JOBS: '2'
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Install metadata tools and rustfmt
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends appstream desktop-file-utils
+          rustup component add rustfmt
+      - name: Check formatting
+        run: cargo fmt --all -- --check
+      - name: Test the GTK-free and Harmony-native builds
+        run: cargo test --locked --workspace --no-default-features
+      - name: Validate desktop entry and AppStream metadata
+        run: |
+          desktop-file-validate packaging/linux/io.github.k0zino.WriterCopilot.desktop
+          # AppStream validation is offline; screenshots stay as release URLs.
+          if command -v appstreamcli >/dev/null; then
+            appstreamcli validate --no-net --explain \
+              packaging/linux/io.github.k0zino.WriterCopilot.metainfo.xml
+          fi
+          test -f LICENSE-MIT
+          test -f LICENSE-APACHE
+          grep -q '<project_license>MIT OR Apache-2.0</project_license>' \
+            packaging/linux/io.github.k0zino.WriterCopilot.metainfo.xml
+      - name: Check package shell scripts
+        run: |
+          bash -n packaging/linux/package.sh
+          bash -n packaging/linux/install-desktop-assets.sh
+          bash -n packaging/build-store.sh
+          bash -n harmony/build.sh
+          python3 -m py_compile harmony/stage_hap.py

@@ -35,7 +35,7 @@ impl Format {
 }
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
-pub(crate) enum Face {
+pub enum Face {
     #[default]
     Normal,
     Bold,
@@ -86,6 +86,13 @@ pub struct Block {
     pub(crate) pieces: Vec<Piece>,
 }
 impl Block {
+    /// The visible text runs, with inline style and whether a run is protected.
+    pub fn spans(&self) -> impl Iterator<Item = (&str, Face, bool)> {
+        self.pieces
+            .iter()
+            .map(|part| (part.text.as_str(), part.face, part.origin.is_none()))
+    }
+
     pub(crate) fn new(kind: Kind, marker: impl Into<String>, pieces: Vec<Piece>) -> Self {
         let text = pieces.iter().map(|part| part.text.as_str()).collect();
         Self {
@@ -149,8 +156,25 @@ impl Document {
     pub fn load(path: &Path) -> Result<Arc<Self>> {
         let path = canonical_path(path)?;
         let format = Format::of(&path).context("请选择 .md、.tex 或 .docx 文稿。")?;
+        let file = File::open(&path)?;
+        Self::read_snapshot(path, format, file)
+    }
+
+    /// Read a bounded snapshot from a stream (for example a sandbox file handle).
+    /// A plain file name supplies the format, not a path for project write-back.
+    pub fn read_from(name: &str, reader: impl Read) -> Result<Arc<Self>> {
+        let name = Path::new(name);
+        ensure!(
+            name.file_name() == Some(name.as_os_str()),
+            "请输入文稿文件名。"
+        );
+        let format = Format::of(name).context("请选择 .md、.tex 或 .docx 文稿。")?;
+        Self::read_snapshot(name.to_owned(), format, reader)
+    }
+
+    fn read_snapshot(path: PathBuf, format: Format, reader: impl Read) -> Result<Arc<Self>> {
         let mut raw = Vec::new();
-        File::open(&path)?
+        reader
             .take(limit(format) as u64 + 1)
             .read_to_end(&mut raw)?;
         Self::decode(path, raw)
@@ -193,16 +217,35 @@ impl Document {
         }))
     }
 
+    /// Exact file bytes of this snapshot, without any re-encoding.
+    pub fn bytes(&self) -> &[u8] {
+        &self.raw
+    }
+
     pub fn source(&self) -> Option<&str> {
         match &self.storage {
             Storage::Utf8 { source, .. } => Some(source),
             _ => None,
         }
     }
-    pub(crate) fn encode_source(&self, value: &str) -> Result<Vec<u8>> {
+    /// Reparse edited layout source without writing it anywhere.
+    pub fn with_source(self: &Arc<Self>, value: &str) -> Result<Arc<Self>> {
+        let bytes = self.encode_source(value)?;
+        if bytes == self.raw {
+            return Ok(Arc::clone(self));
+        }
+        Self::decode(self.path.clone(), bytes)
+    }
+
+    fn encode_source(&self, value: &str) -> Result<Vec<u8>> {
         let Storage::Utf8 { bom, .. } = self.storage else {
             bail!("DOCX 排版请在外部编辑器中修改。")
         };
+        ensure!(
+            value.len() + if bom { 3 } else { 0 } <= limit(self.format),
+            "文稿超过当前版本的 {} MB 限制。",
+            limit(self.format) >> 20
+        );
         Ok(if bom {
             [b"\xef\xbb\xbf".as_slice(), value.as_bytes()].concat()
         } else {
@@ -308,7 +351,7 @@ impl Document {
     }
 }
 
-fn limit(format: Format) -> usize {
+pub(crate) fn limit(format: Format) -> usize {
     if format == Format::Docx {
         64 << 20
     } else {
@@ -427,5 +470,35 @@ pub struct Proposal {
 impl Proposal {
     pub fn before(&self) -> &str {
         self.selection.text()
+    }
+
+    /// Apply and reparse the edit in memory. Reject any unintended structural
+    /// or textual change; never write the source or its project here.
+    pub fn revised_document(&self) -> Result<Arc<Document>> {
+        let sel = &self.selection;
+        let original = &sel.document;
+        let updated = Document::decode(original.path.clone(), original.pack(&self.edits)?)?;
+        ensure!(
+            original.blocks.len() == updated.blocks.len(),
+            "建议会改变段落结构，未写入。请缩小选区。"
+        );
+        for (i, (a, b)) in original.blocks.iter().zip(&updated.blocks).enumerate() {
+            let ok = if i == sel.block {
+                b.text
+                    == format!(
+                        "{}{}{}",
+                        &a.text[..sel.range.start],
+                        self.after,
+                        &a.text[sel.range.end..]
+                    )
+            } else {
+                b.text == a.text
+            };
+            ensure!(
+                ok && a.kind == b.kind && a.marker == b.marker,
+                "建议影响了选区以外的结构或文字，未写入。请缩小选区。"
+            );
+        }
+        Ok(updated)
     }
 }
